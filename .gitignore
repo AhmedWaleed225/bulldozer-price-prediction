@@ -1,8 +1,5 @@
 data/*
-<<<<<<< HEAD
 !data/sample/
 .ipynb_checkpoints/
 __pycache__/
 .pytest_cache/
-=======
->>>>>>> dea8647e061e78316edcbaa8962f30a935d46e5e
