@@ -7,7 +7,7 @@ Heavy equipment auction prices fluctuate significantly depending on machine type
 - **Source:** Blue Book for Bulldozers historical auction dataset (`412,698` sales records across `53` features, spanning `1989` through April `2012`).
 - **Target Variable:** `SalePrice` (auction sale price in USD, transformed via `log1p(SalePrice)` during modeling so squared error aligns directly with RMSLE).
 - **ID Columns & Leakage Safeguards:**
-  - `SalesID` and `MachineID` are dropped prior to modeling (`MachineID` identifies individual machines across repeat sales; if used in future iterations, it must only be converted into strictly historical lag features such as prior sale count or prior sale price).
+  - `SalesID` and `MachineID` are dropped prior to modeling (`MachineID` appears in **`63,890` repeat sales (`15.5%` of the dataset)** of the same machine across time; keeping raw IDs would let tree models memorize individual machines rather than learn generalizable equipment pricing, so if used later, it must only be converted into strictly historical lag features).
   - **Meter Assumption:** `MachineHoursCurrentMeter` and `UsageBand` are assumed to be recorded at pre-auction inspection, before the sale takes place, so they do not represent post-sale target leakage.
   - **Primary Leakage Risk:** Apart from `SalePrice` itself, features are recorded at or before auction; therefore, the main leakage risks in this project are **process-based** (imputing missing values before splitting, leaking future time periods via random splits, keeping raw IDs, or tuning hyperparameters on the test set).
 
@@ -21,15 +21,16 @@ Heavy equipment auction prices fluctuate significantly depending on machine type
 - **Sales volume grows sharply after 2006:** Annual auction volume rises to roughly **40,000 sales per year** by **2008–2009**, meaning the majority of training observations reflect recent market years.
 - **2012 is a partial year (January–April only):** The 2012 period contains roughly **11,500 sales** covering only the first four months of the year. This serves as genuine future test data, though it is relatively small and covers only Q1/early Q2 rather than a full seasonal cycle.
 
-### 3. Structural & Disguised Missing Values
+### 3. Structural & Disguised Missing Values (`YearMade`, `MachineHours`, Attachments)
+- **Placeholder `YearMade == 1000` values:** Exactly **`39,391` rows (`9.54%`)** record `YearMade` as `1000` (a placeholder for unknown manufacture year). Part C must treat `1000` as missing/invalid rather than a real year so machine age calculations aren't distorted.
 - **Structural attachment missingness (`93.70%`):** Seven equipment-specific columns (such as `Blade_Width`, `Pushblock`, and `Engine_Horsepower`) are missing in the **exact same `93.70%` of rows**, indicating *"this machine category does not have that part"* rather than random data loss.
-- **Machine hours missingness & disguised zeros:** `MachineHoursCurrentMeter` is missing in **64.3%** of rows (`265,194` missing; `147,504` present). Among the non-null entries, **`73,834` rows (`50.1%`) are recorded as exactly `0`**, which likely represents disguised missing/unknown meter readings alongside genuinely unused machines (and explains why its raw linear correlation with `log1p(SalePrice)` is near zero at `r = 0.0161`).
+- **Machine hours missingness & disguised zeros (~82% unusable readings):** `MachineHoursCurrentMeter` is missing in **64.3%** of rows (`265,194` missing; `147,504` present), and among non-null entries, **`73,834` rows (`50.1%`) are recorded as exactly `0`**. Combined, **missing values plus exact zeros account for `339,028` sales (`82.1%`) without a real meter reading**, explaining its weak raw correlation with price (`r = 0.0161`).
 
 ### 4. Target Distribution (`SalePrice` vs. `log1p(SalePrice)`)
 - **Log transformation normalizes heavy right skew:** Raw `SalePrice` is strongly right-skewed (concentrated between `$10,000` and `$40,000` with a long tail above `$140,000`). Applying `log1p(SalePrice)` produces a symmetric, well-behaved distribution and ensures standard RMSE loss optimizes directly for **RMSLE**.
 
 ### 5. Top Price Drivers (Numeric & Categorical)
-- **Numeric Features (`log1p(SalePrice)` correlation):** Because the dataset has only two true non-ID numeric predictors, **`YearMade`** (`r = 0.2123`, after filtering out placeholder `1000` values) is the strongest numeric driver—newer equipment commands higher auction prices—while **`MachineHoursCurrentMeter`** (`r = 0.0161`) shows weak raw linear correlation due to heavy missingness and disguised `0` values.
+- **Numeric Features (`log1p(SalePrice)` correlation):** Because the dataset has only two true non-ID numeric predictors, **`YearMade`** (`r = 0.2123`, after filtering out placeholder `1000` values) is the strongest numeric driver—newer equipment commands higher auction prices—while **`MachineHoursCurrentMeter`** (`r = 0.0161`) shows weak raw linear correlation due to `82.1%` missing or zero values.
 - **Categorical Median Price Differences:**
   - **`ProductGroup`:** Separates major machinery classes with up to a **4x gap** in median price—Motor Graders (`MG`, median **$40,000**, `n = 26,258`) and Wheel Loaders (`WL`, **$32,000**, `n = 73,216`) sell for far more than Skid Steer Loaders (`SSL`, **$10,000**, `n = 45,011`).
   - **`ProductSize`:** Larger heavy-duty classes (`Large / Medium` at **$44,000**, `Medium` at **$41,000**, `Large` at **$34,000**) command more than **3x** the median price of `Compact` (**$15,000**) and `Mini` (**$13,500**) equipment (with `NaN` rows sitting at **$19,000**, `n = 216,605`).
