@@ -23,14 +23,14 @@ Heavy equipment auction prices fluctuate significantly depending on machine type
 
 ### 3. Structural & Disguised Missing Values
 - **Structural attachment missingness (`93.70%`):** Seven equipment-specific columns (such as `Blade_Width`, `Pushblock`, and `Engine_Horsepower`) are missing in the **exact same `93.70%` of rows**, indicating *"this machine category does not have that part"* rather than random data loss.
-- **Machine hours missingness & disguised zeros:** `MachineHoursCurrentMeter` is missing in roughly **64.3%** of rows (`147,504` of `412,698` present). Among non-null entries, **`[insert zero_hours]`** rows (`[insert %]`) are recorded as exactly **`0`**, which likely represents disguised missing/unknown meter readings alongside genuinely unused machines.
+- **Machine hours missingness & disguised zeros:** `MachineHoursCurrentMeter` is missing in **64.3%** of rows (`265,194` missing; `147,504` present). Among the non-null entries, **`73,834` rows (`50.1%`) are recorded as exactly `0`**, which likely represents disguised missing/unknown meter readings alongside genuinely unused machines (and explains why its raw linear correlation with `log1p(SalePrice)` is near zero at `r = 0.0161`).
 
 ### 4. Target Distribution (`SalePrice` vs. `log1p(SalePrice)`)
-- **Log transformation normalizes heavy right skew:** Raw `SalePrice` is heavily right-skewed (concentrated between `$10,000` and `$40,000` with a long tail above `$140,000`). Applying `log1p(SalePrice)` produces a symmetric, well-behaved distribution and ensures standard RMSE loss optimizes directly for **RMSLE**.
+- **Log transformation normalizes heavy right skew:** Raw `SalePrice` is strongly right-skewed (concentrated between `$10,000` and `$40,000` with a long tail above `$140,000`). Applying `log1p(SalePrice)` produces a symmetric, well-behaved distribution and ensures standard RMSE loss optimizes directly for **RMSLE**.
 
 ### 5. Top Price Drivers (Numeric & Categorical)
-- **Top Numeric Correlations with `log1p(SalePrice)`:** `[insert top numeric features and r values, e.g., YearMade (r = ...), MachineHoursCurrentMeter (r = ...)]`—newer manufacture year (`YearMade`) is the strongest numeric driver of higher auction prices.
+- **Numeric Features (`log1p(SalePrice)` correlation):** Because the dataset has only two true non-ID numeric predictors, **`YearMade`** (`r = 0.2123`, after filtering out placeholder `1000` values) is the strongest numeric driver—newer equipment commands higher auction prices—while **`MachineHoursCurrentMeter`** (`r = 0.0161`) shows weak raw linear correlation due to heavy missingness and disguised `0` values.
 - **Categorical Median Price Differences:**
-  - **`ProductGroup`:** Separates major machinery classes with wide price gaps (e.g., `[insert highest group & median]` vs. `[insert lowest group & median]`).
-  - **`ProductSize`:** Larger heavy-duty classes (`Large`, `Medium`) command substantially higher median prices than `Compact` or `Mini` equipment.
-  - **`Enclosure`:** Enclosed cabs with air conditioning (`EROPS w AC`, median `$[insert]`) sell for significantly more than open canopies (`OROPS`, median `$[insert]`).
+  - **`ProductGroup`:** Separates major machinery classes with up to a **4x gap** in median price—Motor Graders (`MG`, median **$40,000**, `n = 26,258`) and Wheel Loaders (`WL`, **$32,000**, `n = 73,216`) sell for far more than Skid Steer Loaders (`SSL`, **$10,000**, `n = 45,011`).
+  - **`ProductSize`:** Larger heavy-duty classes (`Large / Medium` at **$44,000**, `Medium` at **$41,000**, `Large` at **$34,000**) command more than **3x** the median price of `Compact` (**$15,000**) and `Mini` (**$13,500**) equipment (with `NaN` rows sitting at **$19,000**, `n = 216,605`).
+  - **`Enclosure`:** Enclosed cabs with air conditioning (`EROPS w AC`, median **$47,000**, `n = 92,601`) sell for more than **2.6x** the median price of standard enclosed cabs (`EROPS`, **$23,000**, `n = 141,769`) and open canopies (`OROPS`, **$18,000**, `n = 177,971`).
