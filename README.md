@@ -22,7 +22,7 @@ Heavy equipment auction prices fluctuate significantly depending on machine type
 - **2012 is a partial year (January–April only):** The 2012 period contains **`11,573` sales** covering only the first four months of the year. This serves as genuine future test data, though it is relatively small and covers only Q1/early Q2 rather than a full seasonal cycle.
 
 ### 3. Structural & Disguised Missing Values (`YearMade`, `MachineHours`, Attachments)
-- **Placeholder `YearMade == 1000` values:** Exactly **`39,391` rows (`9.54%`)** record `YearMade` as `1000` (a placeholder for unknown manufacture year). Part C must treat `1000` as missing/invalid rather than a real year so machine age calculations aren't distorted.
+- **Placeholder `YearMade == 1000` values:** Exactly **`39,391` rows (`9.54%`)** record `YearMade` as `1000` (a placeholder for unknown manufacture year). Treated as missing/invalid during preprocessing so machine age calculations aren't distorted.
 - **Structural attachment missingness (`93.70%`):** Seven equipment-specific columns (such as `Blade_Width`, `Pushblock`, and `Engine_Horsepower`) are missing in the **exact same `93.70%` of rows**, indicating *"this machine category does not have that part"* rather than random data loss.
 - **Machine hours missingness & disguised zeros (~82% unusable readings):** `MachineHoursCurrentMeter` is missing in **64.3%** of rows (`265,194` missing; `147,504` present), and among non-null entries, **`73,834` rows (`50.1%`) are recorded as exactly `0`**. Combined, **missing values plus exact zeros account for `339,028` sales (`82.1%`) without a real meter reading**, explaining its weak raw correlation with price (`r = 0.0161`).
 
@@ -47,12 +47,25 @@ To mirror real-world forecasting without future leakage, the dataset was sorted 
 | **Validation** | `2011-01-01` to `2011-12-31` | `35,197` | `8.5%` | Model selection & feature engineering evaluation |
 | **Test** | `>= 2012-01-01` *(Jan–Apr 2012)* | `11,573` | `2.8%` | Final hold-out evaluation *(locked until Part D)* |
 
-### 2011 Validation Set Baseline Results
-Two non-ML baselines were fitted strictly on the `1989–2010` training set and evaluated on the `35,197` sales in `2011`:
+## Part C: Feature Engineering & Validation Model Comparison
 
-| Baseline | RMSLE | MAE ($) | Within ±20% (%) |
+### Feature Engineering & Preprocessing (`prepare_features`)
+- **Calendar Features:** Extracted `saleYear`, `saleMonth`, `saleDayOfWeek`, and `saleDayOfYear` from `saledate`, then dropped raw `saledate`, `SalesID`, and `MachineID`.
+- **Sentinel & Anomaly Cleaning:**
+  - Replaced placeholder `YearMade == 1000` values with `NaN`.
+  - Engineered `machine_age = saleYear - YearMade` and converted **13 invalid negative ages** (`12` in train, `1` in validation) to `NaN`.
+  - Replaced disguised missing `MachineHoursCurrentMeter == 0` entries with `NaN`.
+- **Leak-Proof Encoding Inside Pipelines:**
+  - Used `OrdinalEncoder(handle_unknown="use_encoded_value", unknown_value=-1, encoded_missing_value=-2)` fitted strictly on training data so unseen `2011` models/categories encode safely as `-1` and missing structural categories encode as `-2`.
+  - Passed low-cardinality categorical columns (`<= 255` unique values) to `HistGradientBoostingRegressor`'s native `categorical_features` splitter while keeping high-cardinality model descriptions (`> 255` categories) as ordinal-encoded numeric features.
+
+### 2011 Validation Set Model Comparison (`n = 35,197`)
+
+| Model | RMSLE | MAE ($) | Within ±20% (%) |
 | :--- | :---: | :---: | :---: |
-| **Overall Median** | `0.7188` | `$18,383.61` | `21.73%` |
-| **Median per `ProductGroup`** | **`0.6001`** | **`$15,972.27`** | **`26.68%`** |
+| **`HistGradientBoostingRegressor` (Full Train)** *(Winner)* | **`0.2713`** | **`$7,065.98`** | **`59.03%`** |
+| **`RandomForestRegressor` (50k sample)** | `0.3002` | `$7,762.37` | `55.29%` |
+| **Baseline 2: Median per `ProductGroup`** | `0.6001` | `$15,972.27` | `26.68%` |
+| **Baseline 1: Overall Median** | `0.7188` | `$18,383.61` | `21.73%` |
 
-- **Baseline Takeaway:** Grouping by `ProductGroup` alone cuts **RMSLE by `0.1187`** (`0.7188` → `0.6001`), reduces average dollar error by **`$2,411.34`**, and lifts predictions within `±20%` of actual sale price from **`21.73%` to `26.68%`**. Any machine learning model built in **Part C** must improve substantially beyond `0.6001` RMSLE to justify its complexity.
+- **Model Selection Takeaway:** **`HistGradientBoostingRegressor`** is the clear winner on validation, cutting **RMSLE by `54.8%`** (`0.6001` → `0.2713`), lowering average prediction error by **`$8,906.29`** per machine (`$15,972.27` → `$7,065.98`), and lifting accuracy within `±20%` of actual sale price to **`59.03%`** (more than double the `ProductGroup` median baseline). It also outperforms `RandomForestRegressor` (`0.3002` RMSLE) by leveraging all `365,928` training records and native missing-value tree splits.
