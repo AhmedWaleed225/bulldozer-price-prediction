@@ -36,7 +36,7 @@ Heavy equipment auction prices fluctuate significantly depending on machine type
   - **`ProductSize`:** Larger heavy-duty classes (`Large / Medium` at **$44,000**, `Medium` at **$41,000**, `Large` at **$34,000**) command more than **3x** the median price of `Compact` (**$15,000**) and `Mini` (**$13,500**) equipment (with `NaN` rows sitting at **$19,000**, `n = 216,605`).
   - **`Enclosure`:** Enclosed cabs with air conditioning (`EROPS w AC`, median **$47,000**, `n = 92,601`) sell for more than **2.6x** the median price of standard enclosed cabs (`EROPS`, **$23,000**, `n = 141,769`) and open canopies (`OROPS`, **$18,000**, `n = 177,971`).
 
-## Part B: Time-Based Split & Non-ML Baselines
+## Part B & C: Time-Based Split, Baselines & Model Selection
 
 ### Chronological Data Split
 To mirror real-world forecasting without future leakage, the dataset was sorted by `saledate` and split chronologically:
@@ -45,27 +45,45 @@ To mirror real-world forecasting without future leakage, the dataset was sorted 
 | :--- | :--- | :---: | :---: | :--- |
 | **Train** | `<= 2010-12-31` | `365,928` | `88.7%` | Model fitting & historical median lookup |
 | **Validation** | `2011-01-01` to `2011-12-31` | `35,197` | `8.5%` | Model selection & feature engineering evaluation |
-| **Test** | `>= 2012-01-01` *(Jan–Apr 2012)* | `11,573` | `2.8%` | Final hold-out evaluation *(locked until Part D)* |
-
-## Part C: Feature Engineering & Validation Model Comparison
+| **Test** | `>= 2012-01-01` *(Jan–Apr 2012)* | `11,573` | `2.8%` | Final hold-out evaluation *(evaluated once in Part D)* |
 
 ### Feature Engineering & Preprocessing (`prepare_features`)
 - **Calendar Features:** Extracted `saleYear`, `saleMonth`, `saleDayOfWeek`, and `saleDayOfYear` from `saledate`, then dropped raw `saledate`, `SalesID`, and `MachineID`.
 - **Sentinel & Anomaly Cleaning:**
   - Replaced placeholder `YearMade == 1000` values with `NaN`.
-  - Engineered `machine_age = saleYear - YearMade` and converted **13 invalid negative ages** (`12` in train, `1` in validation) to `NaN`.
+  - Engineered `machine_age = saleYear - YearMade` and converted **15 invalid negative ages** (`13` in train+valid, `2` in test) to `NaN`.
   - Replaced disguised missing `MachineHoursCurrentMeter == 0` entries with `NaN`.
 - **Leak-Proof Encoding Inside Pipelines:**
-  - Used `OrdinalEncoder(handle_unknown="use_encoded_value", unknown_value=-1, encoded_missing_value=-2)` fitted strictly on training data so unseen `2011` models/categories encode safely as `-1` and missing structural categories encode as `-2`.
+  - Used `OrdinalEncoder(handle_unknown="use_encoded_value", unknown_value=-1, encoded_missing_value=-2)` fitted strictly on training data so unseen future models/categories encode safely as `-1` and missing structural categories encode as `-2`.
   - Passed low-cardinality categorical columns (`<= 255` unique values) to `HistGradientBoostingRegressor`'s native `categorical_features` splitter while keeping high-cardinality model descriptions (`> 255` categories) as ordinal-encoded numeric features.
 
-### 2011 Validation Set Model Comparison (`n = 35,197`)
+## Part D: Final Model Results, Explainability & Error Analysis
 
-| Model | RMSLE | MAE ($) | Within ±20% (%) |
-| :--- | :---: | :---: | :---: |
-| **`HistGradientBoostingRegressor` (Full Train)** *(Winner)* | **`0.2713`** | **`$7,065.98`** | **`59.03%`** |
-| **`RandomForestRegressor` (50k sample)** | `0.3002` | `$7,762.37` | `55.29%` |
-| **Baseline 2: Median per `ProductGroup`** | `0.6001` | `$15,972.27` | `26.68%` |
-| **Baseline 1: Overall Median** | `0.7188` | `$18,383.61` | `21.73%` |
+### Complete Model Comparison Table (2011 Validation + 2012 Hold-Out Test)
 
-- **Model Selection Takeaway:** **`HistGradientBoostingRegressor`** is the clear winner on validation, cutting **RMSLE by `54.8%`** (`0.6001` → `0.2713`), lowering average prediction error by **`$8,906.29`** per machine (`$15,972.27` → `$7,065.98`), and lifting accuracy within `±20%` of actual sale price to **`59.03%`** (more than double the `ProductGroup` median baseline). It also outperforms `RandomForestRegressor` (`0.3002` RMSLE) by leveraging all `365,928` training records and native missing-value tree splits.
+| Model | Evaluation Set | RMSLE | MAE ($) | Within ±20% (%) |
+| :--- | :--- | :---: | :---: | :---: |
+| **`HistGradientBoostingRegressor` (Train + Valid)** *(Final)* | **2012 Test (`n = 11,573`)** | **`0.2600`** | **`$6,780.21`** | **`61.95%`** |
+| **`HistGradientBoostingRegressor` (Train Only)** *(Winner)* | 2011 Valid (`n = 35,197`) | `0.2713` | `$7,065.98` | `59.03%` |
+| **`RandomForestRegressor` (50k sample)** | 2011 Valid (`n = 35,197`) | `0.3002` | `$7,762.37` | `55.29%` |
+| **Baseline 2: Median per `ProductGroup`** | 2011 Valid (`n = 35,197`) | `0.6001` | `$15,972.27` | `26.68%` |
+| **Baseline 1: Overall Median** | 2011 Valid (`n = 35,197`) | `0.7188` | `$18,383.61` | `21.73%` |
+
+- **Generalization Takeaway:** Retraining `HistGradientBoostingRegressor` on all `401,125` historical sales (`1989–2011`) and scoring once on the unseen `2012` test window improved performance across every metric—reaching **`0.2600` RMSLE**, **`$6,780.21` MAE**, and **`61.95%` accuracy within `±20%`** (a **56.7% RMSLE reduction** over the `ProductGroup` median baseline).
+
+### Top 10 Features by Permutation Importance (`2012` Test Set)
+Measuring the increase in `RMSLE` when each column is randomly shuffled (`5` repeats):
+
+| Rank | Feature | RMSLE Increase (Mean ± Std) | Business Interpretation |
+| :---: | :--- | :---: | :--- |
+| **1** | `fiProductClassDesc` | `+0.5187 ± 0.0040` | Detailed equipment class & size/power tier is the primary price anchor. |
+| **2** | `machine_age` | `+0.1887 ± 0.0020` | Engineered age (`saleYear - YearMade`) captures depreciation directly. |
+| **3** | `fiSecondaryDesc` | `+0.1117 ± 0.0011` | Series/configuration sub-type separates standard vs. heavy-duty trims. |
+| **4** | `YearMade` | `+0.0319 ± 0.0004` | Complements `machine_age` for model-year generation shifts. |
+| **5** | `Enclosure` | `+0.0316 ± 0.0010` | Enclosed cabs with AC (`EROPS w AC`) vs. open canopies (`OROPS`) shift value. |
+| **6** | `ModelID` | `+0.0195 ± 0.0006` | Internal model identifier *(candidate to drop in production to avoid ID reliance)*. |
+| **7** | `fiModelDescriptor` | `+0.0184 ± 0.0004` | Additional model specification code. |
+| **8** | `fiModelDesc` | `+0.0183 ± 0.0004` | Specific equipment model name. |
+| **9** | `datasource` | `+0.0078 ± 0.0003` | Auction data provider source *(candidate to drop in production)*. |
+| **10** | `fiBaseModel` | `+0.0064 ± 0.0002` | Base equipment model family. |
+
