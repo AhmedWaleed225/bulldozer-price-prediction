@@ -1,15 +1,19 @@
 # Bulldozer Sale Price Prediction (Blue Book for Bulldozers)
 
-## Business Problem
-Heavy equipment auction prices fluctuate significantly depending on machine type, age, attachments, and macroeconomic conditions. The objective of this project is to predict the auction `SalePrice` of heavy machinery using historical sales records (`TrainAndValid.csv`) and evaluate model performance using **Root Mean Squared Log Error (RMSLE)** on a strictly chronological future hold-out period.
+**Headline Business Result:** For future auctions (`2012` hold-out test set), the model prices **62% of machines (`61.95%`) within ±20%** of their actual sale price (average miss **$6,780**), compared with only **27% (`26.68%`)** for a simple `ProductGroup` median rule of thumb.
 
-## Data
+## Business Problem
+Heavy equipment auction prices fluctuate significantly depending on machine type, age, attachments, and macroeconomic conditions. The objective of this project is to predict the auction `SalePrice` of heavy machinery using historical sales records (`TrainAndValid.csv`) so auction staff and buyers can benchmark valuations accurately on unseen future sales.
+
+## Data & Leakage Safeguards
 - **Source:** Blue Book for Bulldozers historical auction dataset (`412,698` sales records across `53` features, spanning `1989` through April `2012`).
 - **Target Variable:** `SalePrice` (auction sale price in USD, transformed via `log1p(SalePrice)` during modeling so squared error aligns directly with RMSLE).
-- **ID Columns & Leakage Safeguards:**
-  - `SalesID` and `MachineID` are dropped prior to modeling (`MachineID` appears in **`63,890` repeat sales (`15.5%` of the dataset)** of the same machine across time; keeping raw IDs would let tree models memorize individual machines rather than learn generalizable equipment pricing, so if used later, it must only be converted into strictly historical lag features).
+- **ID Columns & Repeat Sales:**
+  - `SalesID` and `MachineID` are dropped prior to modeling (`MachineID` appears in **`63,890` repeat sales (`15.5%` of the dataset)** of the same machine across time; keeping raw IDs would let tree models memorize individual machines rather than learn generalizable equipment pricing).
   - **Meter Assumption:** `MachineHoursCurrentMeter` and `UsageBand` are assumed to be recorded at pre-auction inspection, before the sale takes place, so they do not represent post-sale target leakage.
-  - **Primary Leakage Risk:** Apart from `SalePrice` itself, features are recorded at or before auction; therefore, the main leakage risks in this project are **process-based** (imputing missing values before splitting, leaking future time periods via random splits, keeping raw IDs, or tuning hyperparameters on the test set).
+- **Process Leakage Safeguards (Row-Level Rules vs. Learned Steps):**
+  - **Row-level rules (`prepare_features`):** Deterministic transformations that inspect only one row at a time (extracting `saleYear`/`saleMonth`, replacing `YearMade == 1000` and `MachineHoursCurrentMeter == 0` with `NaN`, computing `machine_age`) cannot leak across rows and are safely applied to each split independently.
+  - **Learned steps (`ColumnTransformer` + `Pipeline`):** Stateful transformations that learn statistics or category mappings across rows (`OrdinalEncoder`, `SimpleImputer`, and model fitting) are encapsulated inside Scikit-Learn pipelines fitted **strictly on training data**, while the `2012` test set remains completely untouched until a single final evaluation.
 
 ## Key Findings (Part A: Exploratory Data Analysis)
 
@@ -30,7 +34,7 @@ Heavy equipment auction prices fluctuate significantly depending on machine type
 - **Log transformation normalizes heavy right skew:** Raw `SalePrice` is strongly right-skewed (concentrated between `$10,000` and `$40,000` with a long tail above `$140,000`). Applying `log1p(SalePrice)` produces a symmetric, well-behaved distribution and ensures standard RMSE loss optimizes directly for **RMSLE**.
 
 ### 5. Top Price Drivers (Numeric & Categorical)
-- **Numeric Features (`log1p(SalePrice)` correlation):** Because the dataset has only two true non-ID numeric predictors, **`YearMade`** (`r = 0.2123`, after filtering out placeholder `1000` values) is the strongest numeric driver—newer equipment commands higher auction prices—while **`MachineHoursCurrentMeter`** (`r = 0.0161`) shows weak raw linear correlation due to `82.1%` missing or zero values.
+- **Numeric Features (`log1p(SalePrice)` correlation):** **`YearMade`** (`r = 0.2123`, after filtering out placeholder `1000` values) is the strongest numeric driver—newer equipment commands higher auction prices—while **`MachineHoursCurrentMeter`** (`r = 0.0161`) shows weak raw linear correlation due to `82.1%` missing or zero values.
 - **Categorical Median Price Differences:**
   - **`ProductGroup`:** Separates major machinery classes with up to a **4x gap** in median price—Motor Graders (`MG`, median **$40,000**, `n = 26,258`) and Wheel Loaders (`WL`, **$32,000**, `n = 73,216`) sell for far more than Skid Steer Loaders (`SSL`, **$10,000**, `n = 45,011`).
   - **`ProductSize`:** Larger heavy-duty classes (`Large / Medium` at **$44,000**, `Medium` at **$41,000**, `Large` at **$34,000**) command more than **3x** the median price of `Compact` (**$15,000**) and `Mini` (**$13,500**) equipment (with `NaN` rows sitting at **$19,000**, `n = 216,605`).
@@ -69,7 +73,7 @@ To mirror real-world forecasting without future leakage, the dataset was sorted 
 | **Baseline 2: Median per `ProductGroup`** | 2011 Valid (`n = 35,197`) | `0.6001` | `$15,972.27` | `26.68%` |
 | **Baseline 1: Overall Median** | 2011 Valid (`n = 35,197`) | `0.7188` | `$18,383.61` | `21.73%` |
 
-- **Generalization Takeaway:** Retraining `HistGradientBoostingRegressor` on all `401,125` historical sales (`1989–2011`) and scoring once on the unseen `2012` test window improved performance across every metric—reaching **`0.2600` RMSLE**, **`$6,780.21` MAE**, and **`61.95%` accuracy within `±20%`** (a **56.7% RMSLE reduction** over the `ProductGroup` median baseline).
+- **Generalization & Over-/Under-Pricing Check (`2012` Test Set):** Retraining on `Train + Validation (1989–2011)` improved test performance to **`0.2600` RMSLE**, **`$6,780.21` MAE**, and **`61.95%` within `±20%`**. Comparing overall price levels on `2012` shows a **median predicted price of `$24,965.05` against an actual median sale price of `$27,000.00`** (`-$2,034.95` / `-7.5%`)—confirming that tree-based models slightly under-price the 2012 market recovery because decision trees cannot extrapolate upward beyond historical training price ceilings.
 
 ### Top 10 Features by Permutation Importance (`2012` Test Set)
 Measuring the increase in `RMSLE` when each column is randomly shuffled (`5` repeats):
@@ -79,11 +83,3 @@ Measuring the increase in `RMSLE` when each column is randomly shuffled (`5` rep
 | **1** | `fiProductClassDesc` | `+0.5187 ± 0.0040` | Detailed equipment class & size/power tier is the primary price anchor. |
 | **2** | `machine_age` | `+0.1887 ± 0.0020` | Engineered age (`saleYear - YearMade`) captures depreciation directly. |
 | **3** | `fiSecondaryDesc` | `+0.1117 ± 0.0011` | Series/configuration sub-type separates standard vs. heavy-duty trims. |
-| **4** | `YearMade` | `+0.0319 ± 0.0004` | Complements `machine_age` for model-year generation shifts. |
-| **5** | `Enclosure` | `+0.0316 ± 0.0010` | Enclosed cabs with AC (`EROPS w AC`) vs. open canopies (`OROPS`) shift value. |
-| **6** | `ModelID` | `+0.0195 ± 0.0006` | Internal model identifier *(candidate to drop in production to avoid ID reliance)*. |
-| **7** | `fiModelDescriptor` | `+0.0184 ± 0.0004` | Additional model specification code. |
-| **8** | `fiModelDesc` | `+0.0183 ± 0.0004` | Specific equipment model name. |
-| **9** | `datasource` | `+0.0078 ± 0.0003` | Auction data provider source *(candidate to drop in production)*. |
-| **10** | `fiBaseModel` | `+0.0064 ± 0.0002` | Base equipment model family. |
-
