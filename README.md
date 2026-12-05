@@ -83,3 +83,25 @@ Measuring the increase in `RMSLE` when each column is randomly shuffled (`5` rep
 | **1** | `fiProductClassDesc` | `+0.5187 ± 0.0040` | Detailed equipment class & size/power tier is the primary price anchor. |
 | **2** | `machine_age` | `+0.1887 ± 0.0020` | Engineered age (`saleYear - YearMade`) captures depreciation directly. |
 | **3** | `fiSecondaryDesc` | `+0.1117 ± 0.0011` | Series/configuration sub-type separates standard vs. heavy-duty trims. |
+
+### Top 10 Features by Permutation Importance (2012 Test Set — for reporting only)
+Measuring the increase in `RMSLE` when each column is randomly shuffled (`5` repeats):
+
+| Rank | Feature | RMSLE Increase (Mean ± Std) | Business Interpretation |
+| :---: | :--- | :---: | :--- |
+| **1** | `fiProductClassDesc` | `+0.5187 ± 0.0040` | Detailed equipment class & size/power tier is the primary price anchor. |
+| **2** | `machine_age` | `+0.1887 ± 0.0020` | Engineered age (`saleYear - YearMade`) captures depreciation directly. |
+| **3** | `fiSecondaryDesc` | `+0.1117 ± 0.0011` | Series/configuration sub-type separates standard vs. heavy-duty trims. |
+| **4** | `YearMade` | `+0.0319 ± 0.0004` | Complements `machine_age` for model-year generation shifts. |
+| **5** | `Enclosure` | `+0.0316 ± 0.0010` | Enclosed cabs with AC (`EROPS w AC`) vs. open canopies (`OROPS`) shift value. |
+| **6** | `ModelID` | `+0.0195 ± 0.0006` | Internal catalog model identifier. |
+| **7** | `fiModelDescriptor` | `+0.0184 ± 0.0004` | Additional model specification code. |
+| **8** | `fiModelDesc` | `+0.0183 ± 0.0004` | Specific equipment model name. |
+| **9** | `datasource` | `+0.0078 ± 0.0003` | Auction data provider source. |
+| **10** | `fiBaseModel` | `+0.0064 ± 0.0002` | Base equipment model family. |
+
+### Error Analysis Findings (2012 Test Set)
+- **Unknown manufacturing year is the weakest segment:** Machines with missing manufacture year (`YearMade == 1000`, `n = 1,208`) land only **47% (`46.77%`) within `±20%`** (`0.3598` RMSLE), compared with **66% (`66.11%`) for 4–7-year-old machines** (`0.2316` RMSLE)—showing that recording `YearMade` accurately at intake is the clearest data-quality win for the client.
+- **Expensive machines (`Over $50,000`) are hardest to price:** High-value machinery over `$50,000` (`n = 2,671`) hits only **55% (`55.00%`) within `±20%`**, with an **average miss of `$15,450`** (`0.2975` RMSLE), compared with **65%** accuracy in the `$15k–$50k` brackets (`0.2288–0.2480` RMSLE).
+- **Compact loaders are most accurate; heavy earthmovers are least:** **Backhoe loaders (`BL`, `70%`)** and **skid steer loaders (`SSL`, `67%`)** achieve the highest accuracy within `±20%` (`0.2118–0.2206` RMSLE), while **track-type tractors (`TTT`, `57%`)** and **motor graders (`MG`, `60%`)** show wider error spread (`0.2812–0.2846` RMSLE).
+- **Small sample caveat on `0–3 yr` machines:** Only **`90` machines aged `0–3` years** were sold in early `2012` (`60.00%` within `±20%`), so treat that row's numbers with caution compared to the larger `4–20+` year groups (`1,387–3,514` machines each).
